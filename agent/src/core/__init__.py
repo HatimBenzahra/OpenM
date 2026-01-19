@@ -2,7 +2,7 @@
 
 from .config import config, Config, create_session_dir
 from .llm import LLMClient, OllamaClient
-from .memory import SmartMemory
+from .memory import TaskMemory
 from .thinking_engine import ThinkingEngine, Understanding, SubProblem
 
 __all__ = [
@@ -11,7 +11,7 @@ __all__ = [
     "create_session_dir",
     "LLMClient",
     "OllamaClient",
-    "SmartMemory",
+    "TaskMemory",
     "ThinkingEngine",
     "Understanding",
     "SubProblem",

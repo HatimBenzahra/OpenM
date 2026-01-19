@@ -3,6 +3,7 @@
 import httpx
 import json
 import re
+import os
 from typing import Optional, List, Dict, Any
 from enum import Enum
 from src.core.config import config
@@ -80,32 +81,66 @@ class LLMClient:
     ) -> str:
         """Génère une réponse"""
 
-        payload = {
-            "model": model or self.model,
-            "prompt": prompt,
-            "stream": False,
-            "options": {
+        # Détecte si on utilise OpenRouter
+        is_openrouter = 'openrouter' in self.base_url.lower()
+
+        if is_openrouter:
+            # Format OpenAI/OpenRouter
+            messages = []
+            if system:
+                messages.append({"role": "system", "content": system})
+            messages.append({"role": "user", "content": prompt})
+
+            headers = {
+                "Authorization": f"Bearer {config.OPENROUTER_API_KEY}",
+                "HTTP-Referer": "https://github.com/agent-ia",
+                "X-Title": "Agent IA Smart"
+            }
+
+            payload = {
+                "model": model or os.getenv('OPENROUTER_MODEL', 'deepseek/deepseek-v3.2'),
+                "messages": messages,
                 "temperature": temperature
             }
-        }
 
-        if system:
-            payload["system"] = system
+            response = await self.client.post(
+                f"{self.base_url}/chat/completions",
+                headers=headers,
+                json=payload
+            )
 
-        if images:
-            payload["images"] = images
+            response.raise_for_status()
+            result = response.json()
+            return result["choices"][0]["message"]["content"]
 
-        response = await self.client.post(
-            f"{self.base_url}/api/generate",
-            json=payload
-        )
+        else:
+            # Format Ollama
+            payload = {
+                "model": model or self.model,
+                "prompt": prompt,
+                "stream": False,
+                "options": {
+                    "temperature": temperature
+                }
+            }
 
-        result = response.json()
+            if system:
+                payload["system"] = system
 
-        if "error" in result:
-            raise Exception(f"Ollama error: {result['error']}")
+            if images:
+                payload["images"] = images
 
-        return result.get("response", "")
+            response = await self.client.post(
+                f"{self.base_url}/api/generate",
+                json=payload
+            )
+
+            result = response.json()
+
+            if "error" in result:
+                raise Exception(f"Ollama error: {result['error']}")
+
+            return result.get("response", "")
 
     async def chat(
         self,

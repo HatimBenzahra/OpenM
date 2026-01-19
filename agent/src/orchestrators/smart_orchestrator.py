@@ -79,7 +79,7 @@ class SmartOrchestrator:
     def __init__(
         self,
         min_quality_score: float = 6.0,
-        max_iterations: int = 3,
+        max_iterations: int = 5,  # Augmenté de 3 à 5 pour permettre plus d'améliorations
         auto_improve: bool = True
     ):
         self.min_quality_score = min_quality_score

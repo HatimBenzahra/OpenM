@@ -8,7 +8,12 @@ import uuid
 
 # Charge le .env depuis le répertoire parent
 from dotenv import load_dotenv
-env_path = Path(__file__).parent.parent.parent / ".env"
+# __file__ = agent/src/core/config.py
+# parent = agent/src/core
+# parent.parent = agent/src
+# parent.parent.parent = agent
+# parent.parent.parent.parent = racine du projet
+env_path = Path(__file__).parent.parent.parent.parent / ".env"
 load_dotenv(env_path)
 
 
@@ -38,8 +43,9 @@ def create_session_dir() -> Path:
 
 @dataclass
 class Config:
-    # Ollama - Serveur principal
-    OLLAMA_URL: str = "http://100.68.221.26:11434"
+    # Ollama - Serveur principal (ou OpenRouter en fallback)
+    # Si OpenRouter est activé, on utilise l'URL OpenRouter
+    OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://100.68.221.26:11434")
 
     # Modèles par type de tâche
     MODEL_FAST: str = "mistral:latest"           # 4GB - Rapide, planification
@@ -55,7 +61,7 @@ class Config:
     MODEL_PLANNER: str = "mistral:latest"        # Pour la planification (rapide)
 
     # OpenRouter (backup)
-    OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
+    OPENROUTER_API_KEY: str = ""  # Sera init après
     OPENROUTER_URL: str = "https://openrouter.ai/api/v1"
 
     # Recherche Web
@@ -71,7 +77,7 @@ class Config:
     MAX_RESEARCH_RESULTS: int = 5
 
     # Docker
-    DOCKER_ENABLED: bool = True  # Utiliser Docker pour l'isolation
+    DOCKER_ENABLED: bool = False  # Utiliser Docker pour l'isolation (désactivé par défaut pour éviter les problèmes de persistance)
     DOCKER_IMAGE: str = "python:3.11-slim"
     DOCKER_MEMORY_LIMIT: str = "2g"
     DOCKER_CPU_LIMIT: float = 2.0
@@ -83,3 +89,6 @@ class Config:
 
 
 config = Config()
+
+# Charge les variables d'environnement après init
+config.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")

@@ -11,6 +11,7 @@ cet exécuteur:
 
 import json
 import os
+import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -210,10 +211,10 @@ class AdaptiveExecutor:
         self.container_id: Optional[str] = None
         self.terminal: Optional[TerminalTool] = None
 
-        # Config
-        self.max_actions_per_subproblem = 15
+        # Config - Limites augmentées pour permettre des tâches plus complexes
+        self.max_actions_per_subproblem = 30  # Augmenté de 15 à 30
         self.max_retries_per_action = 3
-        self.max_research_actions = 5  # Max recherches par sous-problème
+        self.max_research_actions = 8  # Augmenté de 5 à 8
 
         if config.DOCKER_ENABLED:
             self.docker = DockerTool(
@@ -224,6 +225,9 @@ class AdaptiveExecutor:
 
     async def __aenter__(self):
         """Initialise l'environnement d'exécution"""
+        print(f"\n📁 Workspace: {self.workspace}")
+        print(f"   Docker activé: {self.docker is not None}")
+
         if self.docker:
             print(f"\n🐳 Création du conteneur d'exécution...")
             self.container_id = await self.docker.create_container(
@@ -231,6 +235,9 @@ class AdaptiveExecutor:
                 name=f"smart_agent_{hash(self.workspace) % 10000}"
             )
             print(f"✅ Conteneur prêt: {self.container_id[:12]}")
+            print(f"   Workspace monté sur: /workspace dans le conteneur")
+        else:
+            print(f"✅ Exécution locale (pas de Docker)")
 
         self.terminal = TerminalTool(
             working_dir=self.workspace,
@@ -312,7 +319,6 @@ class AdaptiveExecutor:
             # DÉTECTER les créations de fichiers répétées
             if action_type == "terminal" and subproblem.type == "create":
                 cmd = action_input.get("command", "")
-                import re
                 file_match = re.search(r'cat\s+>\s*([a-zA-Z0-9_\-\.]+)\s*<<', cmd)
                 if file_match:
                     target_file = file_match.group(1)
@@ -380,7 +386,6 @@ class AdaptiveExecutor:
                     # Aussi compte les fichiers créés par cette action terminal
                     if action_type == "terminal" and record.status == ActionStatus.SUCCESS:
                         # Extrait le nom du fichier de la commande
-                        import re
                         cmd = action_input.get("command", "")
                         heredoc_match = re.search(r'cat\s+>\s*([a-zA-Z0-9_\-\.]+)\s*<<', cmd)
                         if heredoc_match:
@@ -611,6 +616,41 @@ class AdaptiveExecutor:
                     # Détecte les fichiers créés
                     self._detect_files_from_command(command, result.stdout)
 
+                    # VÉRIFICATION RÉELLE: Si c'est une création de fichier, vérifie qu'il existe
+                    if 'cat >' in command or 'echo >' in command or 'tee ' in command:
+                        # Extrait le nom du fichier
+                        detected_files = self._extract_filenames_from_command(command)
+                        if detected_files:
+                            # Vérifie que le fichier existe vraiment
+                            for filename in detected_files:
+                                # Construit le chemin complet
+                                full_path = os.path.join(self.workspace, filename) if not filename.startswith('/') else filename
+
+                                # Vérifie dans le terminal (pour Docker) ET physiquement
+                                verify_cmd = f"test -f {filename} && echo 'EXISTS' || echo 'NOT_FOUND'"
+                                verify_result = await self.terminal.execute(verify_cmd, ExecutionMode.SYNC)
+
+                                # Log de debug
+                                print(f"   🔍 Vérification fichier: {filename}")
+                                print(f"      Chemin complet: {full_path}")
+                                print(f"      Vérification terminal: {'EXISTS' in verify_result.stdout}")
+                                print(f"      Existe physiquement: {os.path.exists(full_path)}")
+
+                                if 'EXISTS' not in verify_result.stdout:
+                                    # Le fichier n'existe pas dans le terminal! Marquer comme échec
+                                    return ActionRecord(
+                                        action_type=action_type,
+                                        input_data=action_input,
+                                        output=result.stdout,
+                                        status=ActionStatus.FAILED,
+                                        error=f"Fichier '{filename}' non créé - vérification terminal échouée",
+                                        duration_ms=int((datetime.now() - start).total_seconds() * 1000)
+                                    )
+
+                                # Si le fichier existe dans le terminal mais pas physiquement, log warning
+                                if not os.path.exists(full_path):
+                                    print(f"   ⚠️ Warning: Fichier '{filename}' existe dans le terminal mais pas physiquement à {full_path}")
+
                     return ActionRecord(
                         action_type=action_type,
                         input_data=action_input,
@@ -796,10 +836,35 @@ class AdaptiveExecutor:
         queries = list(self.memory.research.keys())
         return f"{len(queries)} recherches: " + ", ".join(queries[:3])
 
+    def _extract_filenames_from_command(self, command: str) -> list:
+        """Extrait les noms de fichiers d'une commande de création"""
+        filenames = []
+
+        # Pattern pour heredoc: cat > fichier << 'DELIM'
+        heredoc_match = re.search(r'cat\s+>\s*([a-zA-Z0-9_\-\.\/]+)\s*<<', command)
+        if heredoc_match:
+            filename = heredoc_match.group(1).strip("'\"")
+            if self._is_valid_filename(os.path.basename(filename)):
+                filenames.append(filename)
+
+        # Pattern pour echo/cat simple: > fichier
+        simple_match = re.search(r'>\s*([a-zA-Z0-9_\-\.\/]+)(?:\s|$|;)', command)
+        if simple_match and not heredoc_match:
+            filename = simple_match.group(1).strip("'\"")
+            if self._is_valid_filename(os.path.basename(filename)):
+                filenames.append(filename)
+
+        # Pattern pour tee: tee fichier
+        tee_match = re.search(r'tee\s+([a-zA-Z0-9_\-\.\/]+)', command)
+        if tee_match:
+            filename = tee_match.group(1).strip("'\"")
+            if self._is_valid_filename(os.path.basename(filename)):
+                filenames.append(filename)
+
+        return filenames
+
     def _detect_files_from_command(self, command: str, output: str):
         """Détecte les fichiers créés à partir d'une commande"""
-        import re
-
         # Pattern spécifique pour heredoc: cat > fichier << 'DELIM'
         heredoc_match = re.search(r'cat\s+>\s*([a-zA-Z0-9_\-\.]+)\s*<<', command)
         if heredoc_match:

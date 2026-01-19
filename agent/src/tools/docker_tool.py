@@ -122,16 +122,14 @@ class DockerTool:
             print(f"    ⚠️ Erreur lors du setup container: {e}")
 
 
-    def _sanitize_command(self, command: str) -> str:
+    def _sanitize_command(self, command: str) -> list:
         """
         Prépare une commande pour exécution sécurisée dans bash.
-        Utilise un heredoc pour éviter les problèmes d'échappement.
+        Retourne ['/bin/bash', '-c', command] au lieu d'une string encodée.
         """
-        import base64
-        # Encode la commande en base64 pour éviter tout problème d'échappement
-        encoded = base64.b64encode(command.encode('utf-8')).decode('utf-8')
-        # Décode et exécute via bash
-        return f'echo "{encoded}" | base64 -d | /bin/bash'
+        # Au lieu d'encoder en base64, on passe directement à bash -c
+        # Cela permet aux heredoc de fonctionner correctement
+        return ['/bin/bash', '-c', command]
 
     async def execute_in_container(
         self,

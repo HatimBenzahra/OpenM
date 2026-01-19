@@ -1,1 +1,44 @@
+# Workspaces de sessions (ne pas pousser)
 /workspace
+agent/workspace/
+agent/workspace/**
+**/workspace/session_*
+
+# Fichiers temporaires et caches Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+
+# Environnement virtuel
+venv/
+env/
+ENV/
+
+# Fichiers de configuration locale
+.env.local
+*.local
+
+# Logs
+*.log
+test_output.log
+
+# Fichiers IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Rapports et outputs de tests
+execution_report.json
+smart_memory.json

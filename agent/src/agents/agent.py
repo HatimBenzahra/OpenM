@@ -103,6 +103,7 @@ Pour faire une recherche:
 Quand tu as terminé:
 ```json
 {{
+    il faut toujours revoir le but initial si il est fait ou pas , n oublie pas d'utiliser tes outils correctement .
     "thinking": "J'ai terminé la tâche",
     "action": "done",
     "message": "Voici ce que j'ai fait: ..."
