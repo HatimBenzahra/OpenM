@@ -21,7 +21,8 @@ venv/
 env/
 ENV/
 
-# Fichiers de configuration locale
+# Fichiers de configuration locale (IMPORTANT!)
+.env
 .env.local
 *.local
 
